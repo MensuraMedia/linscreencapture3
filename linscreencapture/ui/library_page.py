@@ -16,6 +16,12 @@ from ..services import icon_loader
 from ..model.captures_index import CapturesIndex, CaptureEntry
 
 CELL_W, CELL_H = 180, 120
+LIBRARY_SORT_MODES: tuple[tuple[str, str], ...] = (
+    ("newest", "Newest first"),
+    ("oldest", "Oldest first"),
+    ("name-asc", "Name A → Z"),
+    ("name-desc", "Name Z → A"),
+)
 # the right-click menu: (label, action) sections
 MENU = ((("Open in the editor", "win.library-open"), ("Combine on one page", "win.library-combine")),
         (("Copy", "win.library-copy"), ("Duplicate", "win.library-duplicate"), ("Rename…", "win.library-rename"),
@@ -45,6 +51,13 @@ class LibraryPage(Gtk.Box):
         self.search.update_property([Gtk.AccessibleProperty.LABEL], ["Filter the library by file name or tag"])
         self.search.connect("search-changed", lambda *_: self._refilter())
         head.append(self.search)
+        self._sort_mode = "newest"
+        self.sort_dropdown = Gtk.DropDown.new_from_strings([label for _k, label in LIBRARY_SORT_MODES])
+        self.sort_dropdown.set_valign(Gtk.Align.CENTER)
+        self.sort_dropdown.set_tooltip_text("Sort screenshots by capture date (newest/oldest) or file name")
+        self.sort_dropdown.update_property([Gtk.AccessibleProperty.LABEL], ["Sort screenshots"])
+        self.sort_dropdown.connect("notify::selected", self._on_sort_changed)
+        head.append(self.sort_dropdown)
         self.open_btn = Gtk.Button()
         ob = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         ob.append(icon_loader.icon("arrow-square-out", 18))
@@ -65,8 +78,10 @@ class LibraryPage(Gtk.Box):
         factory.connect("setup", self._setup)
         factory.connect("bind", self._bind)
         factory.connect("unbind", self._unbind)
+        self.sorter = Gtk.CustomSorter.new(self._compare_entries)
+        self.sorted_model = Gtk.SortListModel(model=captures.store, sorter=self.sorter)
         self.filter = Gtk.CustomFilter.new(self._keep)
-        self.filtered = Gtk.FilterListModel(model=captures.store, filter=self.filter)
+        self.filtered = Gtk.FilterListModel(model=self.sorted_model, filter=self.filter)
         self.selection = Gtk.MultiSelection(model=self.filtered)
         self.selection.connect("selection-changed", lambda *_: self._selection_changed())
         self.on_selection: list = []                      # the right rail's Library panel listens here
@@ -141,7 +156,40 @@ class LibraryPage(Gtk.Box):
         self.pages.set_visible_child_name("grid" if n else "empty")
         self._selection_changed()
 
-    # -- filter and tags ----------------------------------------------------------
+    # -- filter, sort and tags ----------------------------------------------------
+    @property
+    def sort_mode(self) -> str:
+        return self._sort_mode
+
+    def set_sort_mode(self, mode: str) -> None:
+        keys = [k for k, _label in LIBRARY_SORT_MODES]
+        if mode not in keys:
+            raise ValueError(f"unknown library sort mode: {mode!r}")
+        idx = keys.index(mode)
+        if self.sort_dropdown.get_selected() != idx:
+            self.sort_dropdown.set_selected(idx)
+        else:
+            self._sort_mode = mode
+            self.sorter.changed(Gtk.SorterChange.DIFFERENT)
+
+    def _on_sort_changed(self, dropdown: Gtk.DropDown, _pspec) -> None:
+        idx = dropdown.get_selected()
+        if 0 <= idx < len(LIBRARY_SORT_MODES):
+            self._sort_mode = LIBRARY_SORT_MODES[idx][0]
+            self.sorter.changed(Gtk.SorterChange.DIFFERENT)
+
+    def _compare_entries(self, a: CaptureEntry, b: CaptureEntry, *_args) -> int:
+        mode = self._sort_mode
+        if mode == "oldest":
+            ka, kb = (a.mtime, a.name.lower()), (b.mtime, b.name.lower())
+        elif mode == "name-asc":
+            ka, kb = (a.name.lower(), -a.mtime), (b.name.lower(), -b.mtime)
+        elif mode == "name-desc":
+            ka, kb = (b.name.lower(), a.mtime), (a.name.lower(), b.mtime)
+        else:  # newest (default)
+            ka, kb = (-a.mtime, a.name.lower()), (-b.mtime, b.name.lower())
+        return -1 if ka < kb else (1 if ka > kb else 0)
+
     def _keep(self, entry: CaptureEntry) -> bool:
         text = self.search.get_text().strip().lower() if hasattr(self, "search") else ""
         if not text:

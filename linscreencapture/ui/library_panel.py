@@ -14,7 +14,7 @@ from gi.repository import GdkPixbuf, Gtk, Pango
 from .widgets import rail_button, group_label, hairline, flow_group
 
 IMAGE_ITEMS = (("arrow-square-out", "Open in the editor", "win.library-open", "Enter"),
-               ("squares-four", "Combine: tile the selected images on one page", "win.library-combine", None),
+               ("squares-four", "Combine: arrange and tile the selected images on one page", "win.library-combine", None),
                ("copy", "Copy the selected image(s) to the clipboard", "win.library-copy", "Ctrl+C"),
                ("files", "Duplicate the selected file(s) in the folder", "win.library-duplicate", "Ctrl+D"),
                ("cursor-text", "Rename the selected file", "win.library-rename", "F2"),

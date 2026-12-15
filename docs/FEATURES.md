@@ -57,8 +57,8 @@ Every button has a two-line tooltip: the caption, then its shortcut in small mut
 | --- | --- | --- |
 | Top | Capture (30 px accent icon, **Ctrl+N**) · collapse caret (**Ctrl+[**) | `app.capture` captures in the current mode |
 | CAPTURE | Region · Region Plus · Window · Full screen (**Ctrl+Shift+N**) · Scrolling · Delayed · Pin | `win.capture-mode` is a stateful choice (region, region-plus, window, screen, scrolling); Region (`selection` icon) captures on mouse release, Region Plus (`bounding-box` icon) keeps handles until Enter or a double-click; **Region is the mode at every launch**. **Delayed is a toggle** (`win.capture-delayed`, boolean, **off at every launch**): while on, captures in any mode wait `delay_seconds` first; clicking the timer again turns it off; a toast confirms each state and warns when the configured delay is 0 s. Scrolling and Pin are Phase 6 placeholders (toast) |
-| TOOLS row 1 | Select **V** · Arrow **A** · Line **L** · Box **B** · Circle **C** · Text **T** · Pen **P** · Marker **M** · Eraser **E** · Hand **H** | `win.tool::<name>` (stateful; exactly one toggle checked) |
-| TOOLS row 2 | Box area **R** · Round area **O** · Point chain **J** · Blur **U** · Pixelate **X** · Fill · Step number **N** · Callout · Crop **K** · Resize · Rotate · Brightness · Move · Duplicate | tools via `win.tool`; Resize / Rotate / Brightness open popovers (`win.resize`, `win.rotate`, `win.adjust`); Duplicate (file) is a Phase 7 placeholder |
+| TOOLS row 1 | Select **V** · Arrow **A** · Line **L** · Bézier **Q** · Box **B** · Circle **C** · Text **T** · Pen **P** · Marker **M** · Eraser **E** | `win.tool::<name>` (stateful; exactly one toggle checked) |
+| TOOLS row 2 | Box area **R** · Round area **O** · Point chain **J** · Blur **U** · Pixelate **X** · Paint bucket **G** · Step number **N** · Callout · Crop **K** · Resize · Rotate · Brightness · Move · Hand **H** · Duplicate | tools via `win.tool`; Resize / Rotate / Brightness open popovers (`win.resize`, `win.rotate`, `win.adjust`); Duplicate (file) is a Phase 7 placeholder |
 | CLIPBOARD | a navigator-sized tray (116 px) cut into quarters: a **2 × 2 grid of the last four copies** the application made, newest top-left in reading order (accent border on the one still on the clipboard; a fifth copy pushes the oldest out; the same pixels again move to the newest cell); hover shows `label · W×H · time`; a click opens a preview popover (sample ≤ 320×200, caption, then **Copy · Paste · Delete** centred below). Copy puts the sample back on the clipboard; Paste adds it to the open image as a layer (or opens it as a new image on an empty stage); Delete drops it from the tray and clears the system clipboard if it held that copy. Several slots are a roadmap item (HANDOFF §8); `ClipHistory.limit` and `clip_tray.SLOTS` already parametrise it | `ui/clip_tray.py`, `services/clip_history.py` |
 | ACTIONS | Discard · Save (**Ctrl+S**) | `win.discard` clears the stage (asks when unsaved); `win.save` |
 | Collapsed page | caret, Capture, Region / Full screen / Delayed, seven tools (Arrow, Box, Text, Pen, Blur, Step, Crop — the active tool always takes the last slot if it is not among them), a clipboard button whose popover holds the same tray, Discard, Save | same actions |
@@ -71,7 +71,7 @@ selected the change is also applied to that annotation as an undoable "Style" ed
 
 | Tool(s) | Controls |
 | --- | --- |
-| Arrow, Line | Width (1–20) · Shadow · Intensity (0–1) · Opacity |
+| Arrow, Line, Bézier | Width (1–20) · Shadow · Intensity (0–1) · Opacity |
 | Box, Circle | the same (whether they are filled is the right rail's **Shape fill**, §5) |
 | Pen, Marker | Width · Shadow · Opacity (the marker paints at 4× width; its opacity defaults to 0.40) |
 | Eraser | Width (2–80, default 24) · Opacity (= erase strength) · hint |
@@ -111,7 +111,7 @@ router (§14) handles editing chords and tool letters even while a spin button h
 | State | Behaviour |
 | --- | --- |
 | Empty | camera glyph, "Press PrintScreen or click Capture", mode list, shortcut chips (Ctrl+N region · Ctrl+Shift+N full screen · Ctrl+V paste); HUD shows `—` |
-| Document | the image painted pixel-exact with square corners, centred, scrollable when larger than the viewport, over a muted 8 px **checkerboard** that shows through transparent pixels (clear PNGs, eraser strokes, cleared areas); no border or shadow around the page (removed 2026-10-18); the HUD bottom-left shows the zoom |
+| Document | the image painted pixel-exact with square corners, centred, scrollable when larger than the viewport, over a muted 8 px **checkerboard** that shows through transparent pixels (clear PNGs, eraser strokes, cleared areas); no border or shadow around the page (removed 2026-10-18); the HUD bottom-left shows the zoom; the canvas fills the viewport so images dragged past the page edge remain visible and when an image layer is placed, pasted, moved, resized or rotated off frame, both the document page and stage canvas expand automatically (plus 20 px padding, scrolling minimally to keep the image in view; one Ctrl+Z reverts both) |
 | Zoom | the 4 % steps above, also per **Ctrl+scroll** notch; a loaded or cropped document fits automatically; nearest-neighbour filtering from 400 % up |
 | Panning | Hand tool (**H**) drag · **Space** held + drag with any tool · **middle-button** drag anywhere on the stage; cursors `grab` / `grabbing`; the navigator also scrolls |
 | Inline text entry | Text and Callout type into an entry positioned over the image (Enter commits, Esc cancels); keyboard shortcuts yield to it |
@@ -127,6 +127,7 @@ large shapes); the strip's width, shadow, opacity, fill and font settings apply 
 | Tool | Gesture | Result |
 | --- | --- | --- |
 | Arrow **A**, Line **L** | drag; **Shift** snaps to 45° | filled arrow with a head that scales with the width / round-capped line |
+| Bézier curve **Q** | drag to draw (**Shift** snaps endpoints to 45°), then drag any of the 4 handles (`start`, `end`, `cp1`, `cp2`) directly in place or under Select | cubic Bézier curve (`curve_to`) with exact analytical bounds, curve-distance hit-testing, dashed tangent guides, distinct accent control handles, Width / Shadow / Intensity / Opacity support, and full undo (`app/tools.py`, `model/annotations.py`, custom `lsc-bezier-curve-symbolic.svg`) |
 | Box **B**, Circle **C** | drag; **Ctrl** constrains to a square / circle | outlined or filled (right rail → Shape fill) rectangle / ellipse |
 | Paint bucket **G** (custom `coffee-pour` glyph: a tipped mug pouring a drop, 2026-11-09; was the `bucket-fill` pail) | click | floods the area of the visible picture that matches the clicked pixel (each premultiplied channel within *Tolerance*; *Contiguous*: the 4-connected area, a numpy scanline fill; off: every matching pixel on the page) in the current colour and opacity, as a `BUCKET` layer cropped to the filled area (`app/bucket.py`, `EditorController.bucket_fill`): undoable, movable, the pixels beneath unchanged. Replaces the drag-a-rectangle Fill tool (2026-10-18). Settings `[Tools] bucket_tolerance`, `bucket_contiguous` |
 | Pen **P** | drag | free stroke of the pointer path (sub-pixel jitter dropped), round caps and joins |
@@ -214,11 +215,11 @@ A full-stage page of the save folder, newest first, toggled by the Library butto
 | Function | Behaviour |
 | --- | --- |
 | Toggle | the **Library** button at the top right of the right rail (mirroring Capture at the top left of the left rail; also second in the collapsed right rail), **Ctrl+L** |
-| Head | title, `n screenshots · ~/folder` (`k of n shown` while filtering, `k of n selected`; the path ellipsizes so it never widens the page), a **search field** filtering by file name or tag, **Open**, Close. The grid takes keyboard focus when the Library opens, so keys reach the Library until the field is clicked |
+| Head | title, `n screenshots · ~/folder` (`k of n shown` while filtering, `k of n selected`; the path ellipsizes so it never widens the page), a **search field** filtering by file name or tag, a **Sort** dropdown (Newest first, Oldest first, Name A → Z, Name Z → A), **Open**, Close. The grid takes keyboard focus when the Library opens, so keys reach the Library until the field is clicked |
 | Right rail (Library open) | the editor groups give way to the **Library panel** (`ui/library_panel.py`): IMAGE — Open (Enter), **Combine**, Copy (Ctrl+C), Duplicate (Ctrl+D), **Rename** (F2), **Show in folder**, Delete (Delete); SELECTION — Select all (Ctrl+A), Clear, Refresh; INFO — name, `W × H px · format · size`, date, or `n images selected · total size`; TAGS — the selection's tags as removable pills and an *Add a tag* field (Enter tags every selected image). Buttons follow the selection (Combine needs two, Rename exactly one). Collapsed: the same buttons in a column |
 | Right-click | on a thumbnail (it joins or becomes the selection): Open in the editor · Combine on one page · Copy · Duplicate · Rename… · Add a tag… · Show in folder · Move to trash |
 | Tags | free text per image (`services/tags.py`, `~/.local/share/linscreencapture/tags.json`, keyed by path); shown as `#tag` under each thumbnail; trimmed, `#` dropped, compared case-insensitively; a rename moves them, a duplicate copies them, a trashed file loses them |
-| Combine | two or more selected images open as one new document (prompting first if the current one is unsaved), each an **image layer** at 1:1 without a shadow on a transparent page, tiled by `app/tiling.py`: a grid whose columns are as wide as their widest image and rows as tall as their tallest, each image centred in its cell, **10 px** between cells and around the edge; two images always side by side; for more, the column count with the least empty page wins, nudged towards a 16:9 page (3 landscape shots → one row, 9 → 3 × 3). Title `Combined · n images`; the Page dialog adds a fill behind them; refused beyond 16384 px a side |
+| Combine | two or more selected images open the **Combine organizer dialog** (`ui/combine_dialog.py`, `Adw.Dialog`) with scaled thumbnails in a live interactive preview: pick a layout preset (**Auto**, **Row**, **Column**, **2 Cols**, **3 Cols**, **Left Hero**, **Top Hero**), **Sort** (Newest first, Oldest first, Name A → Z, Name Z → A, Largest first, Smallest first), adjust **Gap** (0–100 px), toggle **Match size** (proportional flush edge alignment), and **freeform-drag** thumbnails directly on the preview canvas (or nudge with Left/Right, Reverse, Reset) to set any order — all thumbnails snap into crisp, even alignment (`app/tiling.py`). Clicking **Combine** (prompting first if the current document is unsaved) opens one new transparent document with each image as an editable **image layer** without a shadow; title `Combined · n images`; the Page dialog adds a fill behind them; refused beyond 16384 px a side |
 | Rename (**F2**) | a dialog with the name (the extension is kept); a name in use is refused; tags and an open document follow the file |
 | Grid | 180×120 thumbnails with file name and date (`Oct 9, 2026 · 14:17`); up to 200 newest PNG/JPEG/BMP/GIF/WebP/TIFF files; thumbnails are loaded in a worker thread; an empty folder shows a placeholder |
 | Selection | click, **Ctrl+click**, **Shift+click**, **Ctrl+A** (`Gtk.MultiSelection`); a rescan (Refresh, Open, save) keeps the selection when the folder has not changed |
@@ -342,9 +343,9 @@ while it is open.
 | --- | --- |
 | **Ctrl+N** · **Ctrl+Shift+N** | capture in the current mode · full-screen capture |
 | capture hotkey (desktop; PrintScreen by default) | the fast Region capture from anywhere (`app.hotkey-capture`); registered on Cinnamon by Settings → System, bound by hand elsewhere |
-| **V A L B C T P M E H** | Select, Arrow, Line, Box, Circle, Text, Pen, Marker, Eraser, Hand |
+| **V A L Q B C T P M E H** | Select, Arrow, Line, Bézier curve, Box, Circle, Text, Pen, Marker, Eraser, Hand |
 | **R O J** | Box area, Round area, Point chain |
-| **U X N K** | Blur, Pixelate, Step number, Crop |
+| **U X G N K** | Blur, Pixelate, Paint bucket, Step number, Crop |
 | **Ctrl+Z** · **Ctrl+Shift+Z** / **Ctrl+Y** | undo · redo |
 | **Ctrl+A** | select all layers (Library: select all files) |
 | **Ctrl+C** | copy the marked area, else the flattened image (Library: copy the selected files) |

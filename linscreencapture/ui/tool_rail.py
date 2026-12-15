@@ -46,13 +46,13 @@ TOOLS_A = (
     _tool("cursor", "Select", "select", False, "tools"),
     _tool("arrow-up-right", "Arrow", "arrow", True, "tools"),
     _tool("line-segment", "Line", "line", False, "tools"),
+    _tool("bezier-curve", "Bézier curve · drag to draw, then drag handles to bend", "bezier", False, "tools"),
     _tool("square", "Box", "box", True, "tools"),
     _tool("circle", "Circle", "circle", False, "tools"),
     _tool("text-t", "Text", "text", True, "tools"),
     _tool("pencil-simple", "Pen", "pen", True, "tools"),
     _tool("highlighter", "Marker", "marker", False, "tools"),
     _tool("eraser", "Eraser (clears to transparent)", "eraser", False, "tools"),
-    _tool("hand", "Hand · drag to pan the view", "hand", False, "tools"),
 )
 TOOLS_B = (
     _tool("bounding-box", "Box area · mark a rectangle", "area_box", False, "edit"),
@@ -68,6 +68,7 @@ TOOLS_B = (
     Item("arrow-clockwise", "Rotate", "win.rotate", None, False, False, (), "edit"),
     Item("sun", "Brightness", "win.adjust", None, False, False, (), "edit"),
     _tool("arrows-out-cardinal", "Move", "move", False, "edit"),
+    _tool("hand", "Hand · drag to pan the view", "hand", False, "edit"),
     Item("copy-simple", "Duplicate", "win.duplicate-file", None, False, False, (), "edit"),
 )
 ACTIONS = (

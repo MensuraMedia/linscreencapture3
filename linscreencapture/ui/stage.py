@@ -28,7 +28,8 @@ class Stage(Gtk.Overlay):
         self.document = None
         self._composite = None
         self.on_change: list = []   # callbacks when the composite or document changes (navigator)
-        self.canvas = Gtk.DrawingArea(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, focusable=True, can_focus=True)
+        self.canvas = Gtk.DrawingArea(halign=Gtk.Align.FILL, valign=Gtk.Align.FILL, hexpand=True, vexpand=True,
+                                      focusable=True, can_focus=True)
         self.canvas.set_draw_func(self._draw_canvas)
         self.scroller = Gtk.ScrolledWindow(hexpand=True, vexpand=True, child=self.canvas)
         self.pages.add_named(self.scroller, "canvas")
@@ -124,10 +125,15 @@ class Stage(Gtk.Overlay):
         self._notify()
 
     def refresh(self) -> None:
-        """Re-composite after the document changed (Phase 4 calls this on every edit)."""
+        """Re-composite after the document changed; resize the stage canvas whenever the page grew or shrank."""
+        old_size = (self._composite.get_width(), self._composite.get_height()) if self._composite is not None else None
         if self.document is not None and not self.document.empty:
             self._composite = self.document.flatten()
-        self.canvas.queue_draw()
+        new_size = (self._composite.get_width(), self._composite.get_height()) if self._composite is not None else None
+        if new_size != old_size:
+            self._resize_canvas()
+        else:
+            self.canvas.queue_draw()
         self._notify()
 
     def _notify(self) -> None:
@@ -225,6 +231,26 @@ class Stage(Gtk.Overlay):
                 adj.set_value(adj.get_lower())
             return False
         GLib.idle_add(go)
+
+    def ensure_rect_visible(self, ix: float, iy: float, iw: float, ih: float, pad: float = 16.0) -> None:
+        """Scroll minimally so image rect ``(ix, iy, iw, ih)`` is visible inside the stage viewport."""
+        if self._composite is None:
+            return
+        ox, oy = self.image_origin()
+        z = self.state.zoom
+        x0, y0 = ox + ix * z - pad, oy + iy * z - pad
+        x1, y1 = ox + (ix + iw) * z + pad, oy + (iy + ih) * z + pad
+        for adj, lo, hi in ((self.scroller.get_hadjustment(), x0, x1),
+                            (self.scroller.get_vadjustment(), y0, y1)):
+            page = adj.get_page_size()
+            if page <= 0:
+                continue
+            val = adj.get_value()
+            if hi > val + page:
+                val = hi - page
+            if lo < val:
+                val = lo
+            adj.set_value(max(adj.get_lower(), min(val, adj.get_upper() - page)))
 
     def pan_origin(self) -> tuple[float, float]:
         return self.scroller.get_hadjustment().get_value(), self.scroller.get_vadjustment().get_value()

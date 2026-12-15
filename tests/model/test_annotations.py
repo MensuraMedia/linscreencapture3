@@ -41,6 +41,8 @@ def sample(kind: str) -> Annotation:
         return Annotation(kind, 80, 80, style=st, number=3)
     if kind == "callout":
         return Annotation(kind, 30, 30, 150, 120, style=st, text="Click here")
+    if kind == "bezier":
+        return Annotation(kind, 30, 120, 170, 120, style=st, points=[(65, 30), (135, 170)])
     return Annotation(kind, 30, 40, 150, 120, style=st)
 
 
@@ -168,4 +170,22 @@ def test_shadow_is_soft_and_blends():
 def test_layer_badges_name_the_tool():
     from linscreencapture.model.annotations import BADGE, NAMES
     assert BADGE["blur"] == "BLUR" and BADGE["pixelate"] == "PIXELATE" and BADGE["arrow"] == "ARROW"
+    assert BADGE["bezier"] == "BÉZIER"
     assert set(BADGE) == set(NAMES)
+
+
+def test_bezier_handles_hit_test_and_serialization():
+    from linscreencapture.app.tools import annotation_from_drag, handles_for, handle_changes
+    from linscreencapture.model.annotations import bezier_eval, bezier_points
+    a = annotation_from_drag("bezier", 20, 100, 220, 100, Style(width=4))
+    assert a is not None and a.kind == "bezier" and len(a.points) == 2
+    p0, p1, p2, p3 = bezier_points(a)
+    mid = bezier_eval(p0, p1, p2, p3, 0.5)
+    assert a.contains(*mid)                                         # point on the curve hits
+    assert not a.contains(120, 180)                                 # far off-curve point misses
+    h = handles_for(a)
+    assert set(h) == {"start", "end", "cp1", "cp2"}
+    ch = handle_changes(a, "cp1", 80, 10)
+    assert ch["points"][0] == (80, 10) and ch["points"][1] == p2
+    restored = Annotation.from_dict(a.to_dict())
+    assert restored == a

@@ -4,9 +4,10 @@ import math
 from dataclasses import replace
 
 from ..model.annotations import (Annotation, Style, snap45, constrain_square, callout_box, step_radius,
-                                 image_corners, image_centre, to_local, to_page, normalise_angle)
+                                 image_corners, image_centre, to_local, to_page, normalise_angle,
+                                 bezier_default_controls, bezier_points)
 
-DRAG_TOOLS = ("arrow", "line", "box", "circle", "blur", "pixelate", "callout", "crop")   # ("fill" retired 2026-10-18)
+DRAG_TOOLS = ("arrow", "line", "bezier", "box", "circle", "blur", "pixelate", "callout", "crop")   # ("fill" retired 2026-10-18)
 STROKE_TOOLS = ("pen", "marker", "eraser")
 AREA_TOOLS = {"area_box": "box", "area_round": "round", "area_points": "points"}   # tool -> Annotation.shape
 CLICK_TOOLS = ("text", "step", "bucket")
@@ -20,15 +21,18 @@ def annotation_from_drag(tool: str, x1: float, y1: float, x2: float, y2: float, 
     """Build the annotation a drag from (x1, y1) to (x2, y2) produces, or None if too small."""
     if tool not in DRAG_TOOLS or tool == "crop":
         return None
-    if tool in ("arrow", "line") and shift:
+    if tool in ("arrow", "line", "bezier") and shift:
         x2, y2 = snap45(x1, y1, x2, y2)
     if tool in ("box", "circle", "fill", "blur", "pixelate") and ctrl:
         x2, y2 = constrain_square(x1, y1, x2, y2)
-    if tool in ("arrow", "line"):
+    if tool in ("arrow", "line", "bezier"):
         if math.hypot(x2 - x1, y2 - y1) < MIN_DRAG:
             return None
     elif tool != "callout" and (abs(x2 - x1) < MIN_DRAG or abs(y2 - y1) < MIN_DRAG):
         return None
+    if tool == "bezier":
+        return Annotation("bezier", x1, y1, x2, y2, style=style.copy(),
+                          points=bezier_default_controls(x1, y1, x2, y2))
     return Annotation(tool, x1, y1, x2, y2, style=style.copy())
 
 
@@ -65,6 +69,9 @@ def handles_for(a: Annotation, zoom: float = 1.0) -> dict[str, tuple[float, floa
         return {n: to_page(a, *p) for n, p in local.items()}
     if k in ("arrow", "line"):
         return {"start": (a.x1, a.y1), "end": (a.x2, a.y2)}
+    if k == "bezier":
+        p0, p1, p2, p3 = bezier_points(a)
+        return {"start": p0, "end": p3, "cp1": p1, "cp2": p2}
     if k == "callout":
         x, y, w, h = callout_box(a)
         return {"anchor": (x, y), "target": (a.x2, a.y2)}
@@ -148,6 +155,15 @@ def handle_changes(a: Annotation, handle: str, px: float, py: float, ctrl: bool 
         return image_resize_turned(a, handle, px, py, keep=not shift, centre=ctrl)
     if k in ("arrow", "line"):
         return {"x1": px, "y1": py} if handle == "start" else {"x2": px, "y2": py}
+    if k == "bezier":
+        _p0, p1, p2, _p3 = bezier_points(a)
+        if handle == "start":
+            return {"x1": px, "y1": py}
+        if handle == "end":
+            return {"x2": px, "y2": py}
+        if handle == "cp1":
+            return {"points": [(px, py), p2]}
+        return {"points": [p1, (px, py)]}
     if k == "callout":
         if handle == "target":
             return {"x2": px, "y2": py}
