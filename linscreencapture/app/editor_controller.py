@@ -121,7 +121,8 @@ class EditorController:
     def _commit(self, cmd, select_new: bool = True) -> None:
         self.all_selected = False
         self.undo.do(cmd)
-        self._grow_page_for(getattr(cmd, "layer", None))
+        if not isinstance(cmd, (RemoveLayer, RemoveLayers)):
+            self._grow_page_for(getattr(cmd, "layer", None))
         if select_new and isinstance(cmd, AddLayer) and cmd.layer is not None:
             self.selected_id = cmd.layer.id
         self.win.refresh_document()
@@ -147,6 +148,8 @@ class EditorController:
         z = self.state.zoom
         if left or top:                                   # keep the picture still on screen
             GLib.idle_add(lambda: (self.stage.scroll_by(left * z, top * z), False)[1])
+        box = layer.annotation.bounding_box()
+        GLib.idle_add(lambda b=box: (self.stage.ensure_rect_visible(*b), False)[1])
         LOG.debug("page grown by l%d t%d r%d b%d to %dx%d", left, top, right, bottom, doc.width, doc.height)
         if not getattr(self, "_grew_once", False):
             self._grew_once = True
@@ -202,6 +205,19 @@ class EditorController:
                 layer.visible = False
                 self.stage.refresh()
             return
+        if tool == "bezier":
+            layer = self.selected_layer()
+            if layer is not None and layer.annotation.kind == "bezier":
+                tol = HIT_PX / self.state.zoom
+                hit = tools.handle_at(layer.annotation, x, y, tol, self.state.zoom)
+                if hit:
+                    self._mode = "handle:" + hit
+                    self._orig = layer.annotation.copy()
+                    self.preview = layer.annotation.copy()
+                    self._hidden_layer = layer
+                    layer.visible = False
+                    self.stage.refresh()
+                    return
         if tool in tools.STROKE_TOOLS:
             self._mode = "stroke"
             self._points = [(x, y)]
@@ -369,6 +385,13 @@ class EditorController:
             name = "grab"
         elif tool == "text":
             name = "text"
+        elif tool == "bezier":
+            layer = self.selected_layer()
+            if layer is not None and layer.annotation.kind == "bezier":
+                x, y = self.to_image(cx, cy)
+                tol = HIT_PX / self.state.zoom
+                if tools.handle_at(layer.annotation, x, y, tol, self.state.zoom):
+                    name = "move"
         elif tool in ("select", "move"):
             x, y = self.to_image(cx, cy)
             layer = self.selected_layer()
@@ -843,6 +866,8 @@ class EditorController:
             cr.restore()
             if p.kind == "image" and self._mode is not None and self._mode.startswith("handle:"):
                 self._draw_size_readout(cr, p, ox, oy, z, angle=self._mode == "handle:rotate")
+            if p.kind == "bezier":
+                self._draw_bezier_guides(cr, p, ox, oy, z)
         if (self.area is not None or self._chain) and self._ready():
             self._draw_area_overlay(cr, ox, oy, z)
         if self.all_selected and self._mode is None and self._ready():
@@ -906,13 +931,49 @@ class EditorController:
                 cr.move_to(ox + tx * z, oy + ty * z)
                 cr.line_to(ox + rx * z, oy + ry * z)
                 cr.stroke()
+        if a.kind == "bezier":                             # tangent guide stems from endpoints to control points
+            self._draw_bezier_guides(cr, a, ox, oy, z, draw_handles=False)
         for name, (hx, hy) in handles.items():
             sx, sy = ox + hx * z, oy + hy * z
             cr.new_sub_path()
             cr.arc(sx, sy, HANDLE_PX / 2 + (0.5 if name == "rotate" else 0), 0, 6.2832)   # round handles
-            cr.set_source_rgb(1, 1, 1)
-            cr.fill_preserve()
-            cr.set_source_rgb(*ACCENT)
+            if a.kind == "bezier" and name in ("cp1", "cp2"):
+                cr.set_source_rgb(*ACCENT)
+                cr.fill_preserve()
+                cr.set_source_rgb(1, 1, 1)
+            else:
+                cr.set_source_rgb(1, 1, 1)
+                cr.fill_preserve()
+                cr.set_source_rgb(*ACCENT)
             cr.set_line_width(1.5)
             cr.stroke()
+        cr.restore()
+
+    @staticmethod
+    def _draw_bezier_guides(cr: cairo.Context, a: Annotation, ox: float, oy: float, z: float,
+                            draw_handles: bool = True) -> None:
+        """Delicate dashed tangent lines connecting a Bézier curve's endpoints to its control points."""
+        from ..model.annotations import bezier_points
+        p0, p1, p2, p3 = bezier_points(a)
+        cr.save()
+        cr.set_source_rgba(*ACCENT, 0.7)
+        cr.set_line_width(1.0)
+        cr.set_dash([4, 3])
+        cr.move_to(ox + p0[0] * z, oy + p0[1] * z)
+        cr.line_to(ox + p1[0] * z, oy + p1[1] * z)
+        cr.move_to(ox + p3[0] * z, oy + p3[1] * z)
+        cr.line_to(ox + p2[0] * z, oy + p2[1] * z)
+        cr.stroke()
+        if draw_handles:
+            cr.set_dash([])
+            for is_cp, (hx, hy) in ((False, p0), (False, p3), (True, p1), (True, p2)):
+                sx, sy = ox + hx * z, oy + hy * z
+                cr.new_sub_path()
+                cr.arc(sx, sy, HANDLE_PX / 2, 0, 6.2832)
+                if is_cp:
+                    cr.set_source_rgb(*ACCENT); cr.fill_preserve(); cr.set_source_rgb(1, 1, 1)
+                else:
+                    cr.set_source_rgb(1, 1, 1); cr.fill_preserve(); cr.set_source_rgb(*ACCENT)
+                cr.set_line_width(1.5)
+                cr.stroke()
         cr.restore()

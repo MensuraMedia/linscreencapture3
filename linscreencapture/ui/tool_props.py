@@ -14,12 +14,12 @@ from .widgets import compact_spin, labelled, segmented, scale_with_value, switch
 from ..app.view_state import ViewState
 from ..services import icon_loader
 
-TOOL_TITLES = {"select": "Select", "arrow": "Arrow", "line": "Line", "box": "Box", "circle": "Circle", "text": "Text",
+TOOL_TITLES = {"select": "Select", "arrow": "Arrow", "line": "Line", "bezier": "Bézier", "box": "Box", "circle": "Circle", "text": "Text",
                "pen": "Pen", "marker": "Marker", "eraser": "Eraser", "blur": "Blur", "pixelate": "Pixelate", "bucket": "Bucket",
                "step": "Step number", "callout": "Callout", "crop": "Crop", "move": "Move", "hand": "Hand",
                "area_box": "Box area", "area_round": "Round area", "area_points": "Point chain", "image": "Image"}
 # which control set each tool shows
-GROUP = {"arrow": "shape", "line": "shape", "box": "shape", "circle": "shape", "pen": "stroke", "marker": "stroke",
+GROUP = {"arrow": "shape", "line": "shape", "bezier": "shape", "box": "shape", "circle": "shape", "pen": "stroke", "marker": "stroke",
          "eraser": "eraser", "text": "text", "callout": "text", "step": "step", "bucket": "bucket", "blur": "redact",
          "pixelate": "redact", "crop": "crop", "select": "select", "move": "select", "hand": "hand",
          "area_box": "area", "area_round": "area", "area_points": "area", "image": "image"}

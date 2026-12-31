@@ -193,3 +193,9 @@ button.anchor-cell:checked { background: @accent; }
 /* Library: tag pills in the right rail, tags under a thumbnail */
 button.tag-chip { min-height: 22px; padding: 0 9px; border-radius: 11px; font-size: 12px; font-weight: normal; }
 .cap-tags { font-size: 11px; color: @accent; }
+
+/* Combine organizer dialog */
+.combine-bar { background: @surface; border-bottom: 1px solid @border; padding: 8px 14px; }
+.combine-canvas { background: @stage; }
+.combine-footer { background: @surface; border-top: 1px solid @border; padding: 7px 14px; }
+.combine-over { color: @error; }

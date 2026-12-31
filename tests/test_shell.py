@@ -1199,7 +1199,10 @@ def test_combine_tiles_the_selection_side_by_side_as_layers(window, tmp_path):
     from linscreencapture.app.tiling import GAP, MARGIN
     lib, _folder = _library_with(window, tmp_path, [(120, 80), (100, 80)])
     lib.select_all(); pump(30)
-    window.activate_action("win.library-combine", None); pump(200)
+    window.activate_action("win.library-combine", None); pump(150)
+    dlg = window.combine_dialog
+    assert window.document is None and len(dlg.ordered_paths) == 2           # organizer opens before combining
+    dlg.apply(); pump(150)
     doc = window.document
     assert not window.state.library and len(doc.layers) == 2 and all(l.annotation.kind == "image" for l in doc.layers)
     (ax, ay, aw, ah), (bx, by, bw, bh) = (l.annotation.rect for l in doc.layers)
@@ -1209,6 +1212,127 @@ def test_combine_tiles_the_selection_side_by_side_as_layers(window, tmp_path):
     assert window.header.title.get_label() == "Combined · 2 images"
     # the hidden Library panel must not widen the rail (it pushed the Library button and navigator off the edge)
     assert window.panel_rail.middle.measure(Gtk.Orientation.HORIZONTAL, -1)[1] <= 196
+
+
+def test_combine_dialog_presets_freeform_drag_and_even_alignment(window, tmp_path):
+    lib, _folder = _library_with(window, tmp_path, [(120, 80), (160, 100), (100, 140)])
+    lib.select_all(); pump(30)
+    window.activate_action("win.library-combine", None); pump(150)
+    dlg = window.combine_dialog
+    orig = list(dlg.ordered_paths)
+    assert len(orig) == 3 and dlg.preset == "auto"
+
+    # Switch preset to vertical column with custom gap and uniform edge alignment
+    dlg.set_preset("column")
+    dlg.gap_spin.set_value(20)
+    dlg.match_switch.set_active(True); pump(50)
+    assert dlg.preset == "column" and dlg.gap == 20 and dlg.match_size is True
+
+    # Simulate freeform drag of thumbnail 0 onto thumbnail 2 on the live preview canvas
+    cw, ch = dlg.canvas.get_width() or 600, dlg.canvas.get_height() or 420
+    dlg._update_viewport(cw, ch)
+    _pw, _ph, rects = dlg.layout_result
+    sx = dlg._ox + (rects[0][0] + rects[0][2] / 2) * dlg._scale
+    sy = dlg._oy + (rects[0][1] + rects[0][3] / 2) * dlg._scale
+    tx = dlg._ox + (rects[2][0] + rects[2][2] / 2) * dlg._scale
+    ty = dlg._oy + (rects[2][1] + rects[2][3] / 2) * dlg._scale
+    dlg._drag_begin(None, sx, sy)
+    dlg._drag_update(None, tx - sx, ty - sy)
+    dlg._drag_end(None, tx - sx, ty - sy); pump(50)
+    assert dlg.ordered_paths == [orig[1], orig[2], orig[0]]
+
+    # Apply and verify the resulting editor layers align evenly in a column with 20 px gaps
+    dlg.apply(); pump(150)
+    doc = window.document
+    assert len(doc.layers) == 3
+    layer_rects = [l.annotation.rect for l in doc.layers]
+    assert len({round(r[0]) for r in layer_rects}) == 1                     # all left edges align evenly
+    assert len({round(r[2]) for r in layer_rects}) == 1                     # uniform widths when match_size is on
+    assert round(layer_rects[1][1] - (layer_rects[0][1] + layer_rects[0][3])) == 20
+    assert round(layer_rects[2][1] - (layer_rects[1][1] + layer_rects[1][3])) == 20
+
+
+def test_library_and_combine_sorting_ascending_and_descending(window, tmp_path):
+    import os
+    lib, _folder = _library_with(window, tmp_path, [(100, 100), (200, 200), (150, 150)])
+    # _library_with creates shot0 (oldest), shot1 (middle), shot2 (newest)
+    newest_names = [lib.filtered.get_item(i).name for i in range(lib.filtered.get_n_items())]
+    assert newest_names == ["shot2.png", "shot1.png", "shot0.png"]
+
+    lib.set_sort_mode("oldest"); pump(30)
+    assert [lib.filtered.get_item(i).name for i in range(lib.filtered.get_n_items())] == [
+        "shot0.png", "shot1.png", "shot2.png"
+    ]
+    lib.set_sort_mode("name-desc"); pump(30)
+    assert [lib.filtered.get_item(i).name for i in range(lib.filtered.get_n_items())] == [
+        "shot2.png", "shot1.png", "shot0.png"
+    ]
+
+    lib.select_all(); pump(30)
+    window.activate_action("win.library-combine", None); pump(150)
+    dlg = window.combine_dialog
+    dlg.sort_by("oldest"); pump(30)
+    assert [os.path.basename(p) for p in dlg.ordered_paths] == ["shot0.png", "shot1.png", "shot2.png"]
+    dlg.sort_by("newest"); pump(30)
+    assert [os.path.basename(p) for p in dlg.ordered_paths] == ["shot2.png", "shot1.png", "shot0.png"]
+    dlg.sort_by("largest"); pump(30)
+    assert [os.path.basename(p) for p in dlg.ordered_paths] == ["shot1.png", "shot2.png", "shot0.png"]
+    dlg.close(); pump(30)
+
+
+def test_stage_canvas_expands_automatically_when_image_placed_off_frame(window, tmp_path):
+    from PIL import Image
+    from gi.repository import Gdk, GLib
+    import io
+    _load_blank(window, tmp_path, (300, 200))
+    orig_cw = window.stage.canvas.get_content_width()
+    orig_ch = window.stage.canvas.get_content_height()
+
+    # Paste a small image layer, then move it far off the right & bottom edges of the frame
+    buf = io.BytesIO()
+    Image.new("RGBA", (120, 90), (200, 60, 60, 255)).save(buf, "PNG")
+    window.paste_texture(Gdk.Texture.new_from_bytes(GLib.Bytes.new(buf.getvalue()))); pump(50)
+    layer = window.document.layers[-1]
+    window.editor.select(layer.id)
+    window.editor.nudge_selected(400, 250); pump(50)
+
+    assert window.document.width > 300 and window.document.height > 200
+    assert window.stage.canvas.get_content_width() > orig_cw
+    assert window.stage.canvas.get_content_height() > orig_ch
+
+    # Undo shrinks both the document and the stage canvas back cleanly
+    window.activate_action("win.undo", None); pump(50)
+    assert (window.document.width, window.document.height) == (300, 200)
+    assert (window.stage.canvas.get_content_width(), window.stage.canvas.get_content_height()) == (orig_cw, orig_ch)
+
+
+def test_bezier_tool_draws_sculpts_handles_and_undoes(window, tmp_path):
+    from gi.repository import Gdk
+    from linscreencapture.app.tools import handles_for
+    _load_blank(window, tmp_path, (400, 300))
+    assert window.shortcuts.handle(Gdk.KEY_q, 0) is True
+    assert window.state.tool == "bezier"
+
+    _drag(window, "bezier", 40, 150, 300, 150)
+    assert len(window.document.layers) == 1
+    layer = window.document.layers[0]
+    a = layer.annotation
+    assert a.kind == "bezier" and len(a.points) == 2
+    assert window.editor.selected_id == layer.id
+
+    # Reshape cp1 handle directly while still in the bezier tool
+    ox, oy = window.stage.image_origin()
+    z = window.state.zoom
+    cp1 = handles_for(a, z)["cp1"]
+    g = _Gesture()
+    window.editor._drag_begin(g, ox + cp1[0] * z, oy + cp1[1] * z)
+    assert window.editor._mode == "handle:cp1"
+    window.editor._drag_update(g, 0, -60 * z)
+    window.editor._drag_end(g, 0, -60 * z); pump(30)
+    assert a.points[0][1] < cp1[1] - 40
+
+    window.activate_action("win.undo", None); pump(30)
+    assert abs(a.points[0][1] - cp1[1]) < 1.0
 
 
 def test_combine_needs_two_and_the_context_menu_selects_the_clicked_cell(window, tmp_path):

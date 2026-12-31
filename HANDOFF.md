@@ -49,6 +49,47 @@ Update 2026-10-14: `docs/FEATURES.md` rewritten as the complete 16-section featu
 selected layer is off by default (handles only; corner ticks for handle-less layers; `Settings.selection_frame` and a
 Settings → Window switch restore it). 106 tests. Awaiting the operator's on-screen sign-off and the PR into `main`.
 
+## 0f. 2026-12-15 — branch `feat/combine-organizer`: Combine organizer, sorting, stage auto-expansion, Bézier curve tool
+
+Full session report: `docs/CHANGES-2026-12-15.md`. Based on `main` @ `703233a` (after fast-forwarding local checkout
+from `01f5606` and installing LinScreenCapture 3 via `.deb` on Linux Mint Cinnamon X11).
+
+- **Interactive Combine organizer (`ui/combine_dialog.py`, `app/tiling.py`, `ui/studio_window.py`, `ui/style.css`,
+  `ui/library_panel.py`):**
+  - Clicking **Combine** in Library with 2+ selected images now opens `CombineDialog(Adw.Dialog)` with a live Cairo
+    thumbnail preview canvas, numbered order badges, filename pills, and output size / 16,384 px limit validation.
+  - 7 layout presets (`tiling.PRESETS`): `auto`, `row`, `column`, `grid2`, `grid3`, `hero-left`, `hero-top`;
+    configurable `Gap` (0–100 px); optional `Match size` toggle for proportional flush edge-to-edge alignment;
+    `tile()` and `columns_for()` kept backwards-compatible.
+  - Freeform `Gtk.GestureDrag` reordering floats the grabbed thumbnail under the cursor, highlights the drop slot
+    (`tiling.drop_index`), and snaps all thumbnails cleanly into even alignment on drop (`tiling.reorder`); also
+    supports `←`/`→` nudging, Reverse, and Reset.
+- **Ascending / descending sorting across Library & Combine (`app/tiling.py`, `ui/library_page.py`,
+  `ui/combine_dialog.py`):**
+  - `tiling.SORT_MODES` & `tiling.sort_items()` sort by capture timestamp (`newest`, `oldest`), filename (`name-asc`,
+    `name-desc`), and pixel area (`largest`, `smallest`).
+  - Library header now has a **Sort** dropdown (`Gtk.SortListModel` placed before `Gtk.FilterListModel` so `filtered`
+    and `selection` indices stay identical); Combine dialog has a matching **Sort** dropdown in its two-row toolbar.
+- **Automatic stage expansion for off-frame images (`ui/stage.py`, `app/editor_controller.py`):**
+  - Fixed `Stage.refresh()` to call `_resize_canvas()` whenever the composite size changes (previously `Document.base`
+    grew while `Stage.canvas` stayed at its old size and clipped the expanded page; undo/redo now resizes back too).
+  - Changed `Stage.canvas` to `FILL` so images dragged past the page edge stay visible over the dark stage; added
+    `Stage.ensure_rect_visible()` after `_grow_page_for()`; guarded `_commit()` so `RemoveLayer` never triggers growth.
+- **New Bézier curve tool (`bezier`, shortcut `Q`):**
+  - Cubic Bézier curve annotation (`model/annotations.py`) using `(x1, y1)`/`(x2, y2)` endpoints and `points=[cp1, cp2]`:
+    Cairo `curve_to` painting, exact analytical cubic extrema (`_cubic_extrema` / `bezier_bounds`), sampled
+    curve-distance hit-testing (`bezier_distance`), Gaussian shadow support, and gentle default curve on drag.
+  - 4 handles (`start`, `end`, `cp1`, `cp2` in `app/tools.py`) with dashed tangent guides and distinct accent control
+    handles (`app/editor_controller.py`); handles can be dragged directly while still in the `bezier` tool or under
+    Select/Move; `Shift` snaps endpoints to 45°.
+  - Custom symbolic SVG icon (`data/icons/custom/bezier-curve.svg`, `data/icons/scalable/actions/lsc-bezier-curve-symbolic.svg`,
+    registered in `data/linscreencapture.gresource.xml`), wired into `tool_rail.py` (next to Line; Hand moved to
+    `TOOLS_B` keeping 10 + 15 balanced 5-column blocks), `tool_props.py`, `shortcuts.py` (`Q`), `view_state.py`, and
+    `settings.py`.
+- **Verification & packaging:** `tests/model/test_tiling_and_tags.py` (15/15 passed), `tests/model/test_annotations.py`,
+  and `tests/test_shell.py` updated and verified; `.deb` rebuilt (`packaging/linscreencapture_3.0.0~dev1_all.deb`) and
+  verified live on Linux Mint Cinnamon X11; local backup archived in `/home/user/backups/`.
+
 ## 0e. 2026-11-09 — branch `feat/fill-coffee-icon`: paint bucket shows a tilted coffee cup
 
 - Operator request: the Fill (paint bucket) tool's rail glyph is a tilted coffee cup. A plain upright Phosphor `coffee`

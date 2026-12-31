@@ -20,18 +20,18 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo  # noqa: E402
 
-KINDS = ("arrow", "line", "box", "circle", "text", "pen", "marker", "eraser", "step", "callout", "fill", "blur", "pixelate", "image", "cutout",
+KINDS = ("arrow", "line", "bezier", "box", "circle", "text", "pen", "marker", "eraser", "step", "callout", "fill", "blur", "pixelate", "image", "cutout",
          "bucket")
 PICTURE_KINDS = ("image", "bucket")                # a surface drawn into the rect (a paste; a bucket fill's pixels)
 AREA_SHAPES = ("box", "round", "points")          # the Area tool's three ways of marking a region
-SHAPE_KINDS = ("arrow", "line", "box", "circle")          # share the "Shapes" settings
+SHAPE_KINDS = ("arrow", "line", "bezier", "box", "circle")  # share the "Shapes" settings
 REDACT_KINDS = ("blur", "pixelate")
-STROKE_KINDS = ("line", "pen", "marker", "eraser")
-NAMES = {"arrow": "Arrow", "line": "Line", "box": "Box", "circle": "Circle", "text": "Text", "pen": "Pen",
+STROKE_KINDS = ("line", "bezier", "pen", "marker", "eraser")
+NAMES = {"arrow": "Arrow", "line": "Line", "bezier": "Bézier", "box": "Box", "circle": "Circle", "text": "Text", "pen": "Pen",
          "marker": "Marker", "eraser": "Eraser", "step": "Step", "callout": "Callout", "fill": "Fill", "blur": "Blur", "pixelate": "Pixelate", "image": "Image", "cutout": "Cutout", "bucket": "Bucket"}
 # the layer label names the tool that made the layer ("BLUR", "PIXELATE"), never a category like "REDACT"
 BADGE = {k: v.upper() for k, v in NAMES.items()}
-SHADOW_KINDS = ("arrow", "line", "box", "circle", "text", "pen", "marker", "step", "callout", "image")
+SHADOW_KINDS = ("arrow", "line", "bezier", "box", "circle", "text", "pen", "marker", "step", "callout", "image")
 
 
 # ---------------------------------------------------------------- colours
@@ -105,6 +105,9 @@ class Annotation:
             xs = [p[0] for p in self.points]; ys = [p[1] for p in self.points]
             x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
             pad = (lw * 4 if self.kind == "marker" else lw) / 2 + 1
+        elif self.kind == "bezier":
+            x, y, w, h = bezier_bounds(self)
+            pad = lw / 2 + 1
         elif self.kind == "arrow":
             x, y, w, h = self.rect
             pad = lw * 3.0 + 1
@@ -127,6 +130,8 @@ class Annotation:
         return x - pad, y - pad, w + 2 * pad, h + 2 * pad
 
     def contains(self, px: float, py: float) -> bool:
+        if self.kind == "bezier":
+            return bezier_distance(self, px, py) <= max(8.0, self.style.width / 2 + 4.0)
         if self.kind in PICTURE_KINDS and self.angle:          # the turned picture itself, not its upright bounding box
             lx, ly = to_local(self, px, py)
             x, y, w, h = self.rect
@@ -242,6 +247,97 @@ def snap45(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
         return x2, y2
     angle = round(math.atan2(dy, dx) / (math.pi / 4)) * (math.pi / 4)
     return x1 + length * math.cos(angle), y1 + length * math.sin(angle)
+
+
+def bezier_default_controls(x1: float, y1: float, x2: float, y2: float, bow: float = 0.25) -> list[tuple[float, float]]:
+    """Initial cubic control points bowed gently perpendicular to the chord so a newly dragged curve bends visibly."""
+    dx, dy = x2 - x1, y2 - y1
+    length = math.hypot(dx, dy)
+    if length < 1e-6:
+        return [(x1, y1), (x2, y2)]
+    # Perpendicular unit vector pointing visually "upward/leftward" relative to drag direction
+    nx, ny = dy / length, -dx / length
+    off = length * bow
+    return [
+        (x1 + dx / 3.0 + nx * off, y1 + dy / 3.0 + ny * off),
+        (x1 + 2.0 * dx / 3.0 + nx * off, y1 + 2.0 * dy / 3.0 + ny * off),
+    ]
+
+
+def bezier_points(a: "Annotation") -> tuple[tuple[float, float], tuple[float, float], tuple[float, float], tuple[float, float]]:
+    """Return ``(start, cp1, cp2, end)`` for a cubic Bézier annotation."""
+    p0 = (a.x1, a.y1)
+    p3 = (a.x2, a.y2)
+    if len(a.points) >= 2:
+        return p0, a.points[0], a.points[1], p3
+    c1, c2 = bezier_default_controls(a.x1, a.y1, a.x2, a.y2, bow=0.0)
+    return p0, c1, c2, p3
+
+
+def bezier_eval(p0: tuple[float, float], p1: tuple[float, float],
+                p2: tuple[float, float], p3: tuple[float, float], t: float) -> tuple[float, float]:
+    """Evaluate a cubic Bézier curve at ``t`` in ``[0, 1]``."""
+    u = 1.0 - t
+    b0 = u * u * u
+    b1 = 3.0 * u * u * t
+    b2 = 3.0 * u * t * t
+    b3 = t * t * t
+    return (b0 * p0[0] + b1 * p1[0] + b2 * p2[0] + b3 * p3[0],
+            b0 * p0[1] + b1 * p1[1] + b2 * p2[1] + b3 * p3[1])
+
+
+def _cubic_extrema(v0: float, v1: float, v2: float, v3: float) -> tuple[float, float]:
+    """Exact minimum and maximum of a 1D cubic Bézier on ``t in [0, 1]``."""
+    vals = [v0, v3]
+    a = -v0 + 3.0 * v1 - 3.0 * v2 + v3
+    b = 2.0 * (v0 - 2.0 * v1 + v2)
+    c = v1 - v0
+    roots: list[float] = []
+    if abs(a) < 1e-9:
+        if abs(b) > 1e-9:
+            roots.append(-c / b)
+    else:
+        disc = b * b - 4.0 * a * c
+        if disc >= 0.0:
+            sq = math.sqrt(disc)
+            roots.append((-b - sq) / (2.0 * a))
+            roots.append((-b + sq) / (2.0 * a))
+    for t in roots:
+        if 0.0 < t < 1.0:
+            u = 1.0 - t
+            vals.append(u * u * u * v0 + 3.0 * u * u * t * v1 + 3.0 * u * t * t * v2 + t * t * t * v3)
+    return min(vals), max(vals)
+
+
+def bezier_bounds(a: "Annotation") -> tuple[float, float, float, float]:
+    """Tight analytical ``(x, y, w, h)`` bounding box of a cubic Bézier curve."""
+    p0, p1, p2, p3 = bezier_points(a)
+    x0, x1 = _cubic_extrema(p0[0], p1[0], p2[0], p3[0])
+    y0, y1 = _cubic_extrema(p0[1], p1[1], p2[1], p3[1])
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def _point_to_seg_dist(px: float, py: float, ax: float, ay: float, bx: float, by: float) -> float:
+    dx, dy = bx - ax, by - ay
+    denom = dx * dx + dy * dy
+    if denom < 1e-9:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / denom))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def bezier_distance(a: "Annotation", px: float, py: float, steps: int = 32) -> float:
+    """Approximate shortest distance from ``(px, py)`` to a cubic Bézier curve."""
+    p0, p1, p2, p3 = bezier_points(a)
+    prev = p0
+    best = float("inf")
+    for i in range(1, steps + 1):
+        cur = bezier_eval(p0, p1, p2, p3, i / steps)
+        d = _point_to_seg_dist(px, py, prev[0], prev[1], cur[0], cur[1])
+        if d < best:
+            best = d
+        prev = cur
+    return best
 
 
 def constrain_square(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
@@ -499,6 +595,15 @@ def _paint_line(a: Annotation, cr: cairo.Context) -> None:
     cr.move_to(a.x1, a.y1); cr.line_to(a.x2, a.y2); cr.stroke()
 
 
+def _paint_bezier(a: Annotation, cr: cairo.Context) -> None:
+    (x1, y1), (cx1, cy1), (cx2, cy2), (x2, y2) = bezier_points(a)
+    cr.set_line_cap(cairo.LINE_CAP_ROUND)
+    cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.move_to(x1, y1)
+    cr.curve_to(cx1, cy1, cx2, cy2, x2, y2)
+    cr.stroke()
+
+
 def _paint_box(a: Annotation, cr: cairo.Context) -> None:
     cr.rectangle(*a.rect)
     if a.style.fill:
@@ -685,7 +790,7 @@ def _paint_image(a: Annotation, cr: cairo.Context) -> None:
     cr.restore()
 
 
-_PAINTERS = {"arrow": _paint_arrow, "line": _paint_line, "box": _paint_box, "circle": _paint_circle,
+_PAINTERS = {"arrow": _paint_arrow, "line": _paint_line, "bezier": _paint_bezier, "box": _paint_box, "circle": _paint_circle,
              "text": _paint_text, "pen": _paint_pen, "marker": _paint_marker, "eraser": _paint_eraser_ghost, "step": _paint_step,
              "callout": _paint_callout, "fill": _paint_fill, "image": _paint_image, "cutout": _paint_cutout_ghost,
              "bucket": _paint_image}

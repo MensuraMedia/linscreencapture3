@@ -22,7 +22,7 @@ NEW_DIR = "linscreencapture"
 LEGACY_DIR = "linshot"
 FILE = "settings.conf"
 
-TOOLS = ("arrow", "line", "box", "circle", "text", "pen", "marker", "eraser", "step", "callout", "bucket")
+TOOLS = ("arrow", "line", "bezier", "box", "circle", "text", "pen", "marker", "eraser", "step", "callout", "bucket")
 STYLED = TOOLS + ("image",)          # also persisted; "image" (a pasted picture) never follows the universal style
 _DEFAULT_WIDTHS = {"eraser": 24.0}   # the eraser is a broad band by default
 PREFIXES = ("LinScreenCapture_", "Screenshot_")

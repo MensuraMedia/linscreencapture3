@@ -385,16 +385,23 @@ class StudioWindow(Gtk.ApplicationWindow):
 
     # -- library: combine, rename, tag, show -------------------------------------------
     def _library_combine(self) -> None:
-        """Tile the selected images on one new page, 10 px apart, each an image layer (``app/tiling.py``)."""
+        """Open the Combine organizer dialog to arrange and tile the selected images on one page."""
+        from .combine_dialog import CombineDialog
         entries = self.stage.library.selected_entries
         if len(entries) < 2:
             self.toast("Select two or more images to combine · Ctrl+click adds to the selection", timeout=3)
             return
-        self.confirm_discard(lambda: self.combine([e.path for e in entries]))
+        try:
+            self.combine_dialog = CombineDialog(self, entries)
+        except Exception as exc:  # noqa: BLE001
+            self.toast(f"Could not read an image: {exc}", timeout=5)
+            return
+        self.combine_dialog.present(self)
 
-    def combine(self, paths: list[str]) -> bool:
+    def combine(self, paths: list[str], *, preset: str = "auto", gap: int | None = None,
+                match_size: bool = False) -> bool:
         import cairo
-        from ..app.tiling import tile
+        from ..app.tiling import GAP, layout
         from ..model.annotations import Annotation
         from ..model.document import load_image, MAX_PAGE
         try:
@@ -402,15 +409,16 @@ class StudioWindow(Gtk.ApplicationWindow):
         except Exception as exc:  # noqa: BLE001
             self.toast(f"Could not read an image: {exc}", timeout=5)
             return False
+        spacing = GAP if gap is None else max(0, int(gap))
         sizes = [(s.get_width(), s.get_height()) for s in surfaces]
-        width, height, places = tile(sizes)
+        width, height, rects = layout(sizes, preset=preset, gap=spacing, margin=spacing, match_size=match_size)
         if width > MAX_PAGE or height > MAX_PAGE:
             self.toast(f"Too large to combine ({width} × {height} px; the page limit is {MAX_PAGE} px)", timeout=5)
             return False
         doc = Document(cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height))
         style = self.settings.tool_style("image")
-        style.shadow = False                         # shadows would crowd the 10 px gaps
-        for surf, (x, y), (w, h) in zip(surfaces, places, sizes):
+        style.shadow = False                         # shadows would crowd the gaps
+        for surf, (x, y, w, h) in zip(surfaces, rects):
             doc.add_layer(Annotation("image", x, y, x + w, y + h, style=style.copy(), surface=surf))
         doc.dirty = True
         self.load_document(doc)
